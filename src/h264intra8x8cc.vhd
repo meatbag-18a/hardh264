@@ -195,7 +195,8 @@ begin
 	left2 <= pixleft(conv_integer(lindex & b"10"));
 	left3 <= pixleft(conv_integer(lindex & b"11"));
 	--
-	--CMODEO <= cmodeoi;	--always 00
+	CMODEO <= b"00";	--always DC (0) in this version (was never assigned)
+	XXC <= '0';		--XXO (crcb & quad) never carries into the macroblock X (was never assigned)
 	--
 process(CLK2)
 begin
