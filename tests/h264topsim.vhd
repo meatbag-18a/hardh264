@@ -155,7 +155,6 @@ architecture sim of h264top is
 	signal intra8x8cc_XXC : std_logic := '0';
 	signal intra8x8cc_XXINC : std_logic := '0';
 	--
-	signal header_CMODE : std_logic_vector(1 downto 0) := b"00";	--intra_chroma_pred_mode
 	signal header_VE : std_logic_vector(19 downto 0) := (others=>'0');
 	signal header_VL : std_logic_vector(4 downto 0) := (others=>'0');
 	signal header_VALID : std_logic := '0';	-- VE/VL valid
@@ -328,7 +327,7 @@ begin
 		--
 		PMODE => intra4x4_PMODEO,
 		RMODE => intra4x4_RMODEO,
-		CMODE => header_cmode,
+		CMODE => intra8x8cc_cmodeo,	--DC; was header_CMODE, never driven
 		--
 		PTYPE => b"00",
 		PSUBTYPE => b"00",
