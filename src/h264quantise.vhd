@@ -55,16 +55,52 @@ entity h264quantise is
 		ENABLE : in std_logic;				--values transfered only when this is 1
 		QP : in std_logic_vector(5 downto 0);	--0..51 as specified in standard
 		DCCI : in std_logic;					--2x2 DC chroma in
+		CHROMA : in std_logic := '0';			--chroma sample (AC): use QPc; DCCI implies chroma
 		YNIN : in std_logic_vector(15 downto 0);
 		ZOUT : out std_logic_vector(11 downto 0) := (others=>'0');
 		DCCO : out std_logic;					--2x2 DC chroma out
+		CHROMAO : out std_logic := '0';		--CHROMA or DCCI, delayed to ZOUT timing
 		VALID : out std_logic := '0'			-- enable delayed to same as YOUT timing
 	);
 end h264quantise;
 
 architecture hw of h264quantise is
 	--
+	--chroma QP (QPc) from QPy, Table 8-15 with chroma_qp_index_offset = 0
+	--(bit-string literals: see GH-1 in the project's docs/vendor-bugs.md)
+	function chroma_qp(q : std_logic_vector(5 downto 0)) return std_logic_vector is
+	begin
+		case q is
+			when "011110" => return "011101";	--30 -> 29
+			when "011111" => return "011110";	--31 -> 30
+			when "100000" => return "011111";	--32 -> 31
+			when "100001" => return "100000";	--33 -> 32
+			when "100010" => return "100000";	--34 -> 32
+			when "100011" => return "100001";	--35 -> 33
+			when "100100" => return "100010";	--36 -> 34
+			when "100101" => return "100010";	--37 -> 34
+			when "100110" => return "100011";	--38 -> 35
+			when "100111" => return "100011";	--39 -> 35
+			when "101000" => return "100100";	--40 -> 36
+			when "101001" => return "100100";	--41 -> 36
+			when "101010" => return "100101";	--42 -> 37
+			when "101011" => return "100101";	--43 -> 37
+			when "101100" => return "100101";	--44 -> 37
+			when "101101" => return "100110";	--45 -> 38
+			when "101110" => return "100110";	--46 -> 38
+			when "101111" => return "100110";	--47 -> 38
+			when "110000" => return "100111";	--48 -> 39
+			when "110001" => return "100111";	--49 -> 39
+			when "110010" => return "100111";	--50 -> 39
+			when "110011" => return "100111";	--51 -> 39
+			when others => return q;	--identity below 30
+		end case;
+	end function;
 	signal zig : std_logic_vector(3 downto 0) := x"F";
+	signal qp0 : std_logic_vector(5 downto 0);			--QP for this input sample
+	signal qp1 : std_logic_vector(5 downto 0) := (others=>'0');	--qp0 at the latch stage
+	signal qp2 : std_logic_vector(5 downto 0) := (others=>'0');	--qp0 at the scale stage
+	signal chr1, chr2, chr3 : std_logic := '0';
 	signal qmf : std_logic_vector(13 downto 0) := (others=>'0');
 	signal qmfA : std_logic_vector(13 downto 0) := (others=>'0');
 	signal qmfB : std_logic_vector(13 downto 0) := (others=>'0');
@@ -80,29 +116,30 @@ architecture hw of h264quantise is
 	signal zz : std_logic_vector(15 downto 0);
 	--
 begin
+	qp0 <= chroma_qp(QP) when CHROMA='1' or DCCI='1' else QP;
 	--quantisation multiplier factors
 	--we need to multiply by PF (to complete transform) and divide by quantisation qstep (ie QP rescaled)
 	--so we transform it PF/qstep(QP) to qmf/2^n and do a single multiply
 	qmfA <=
-		CONV_STD_LOGIC_VECTOR(13107,14) when ('0'&QP)=0 or ('0'&QP)=6 or ('0'&QP)=12 or ('0'&QP)=18 or ('0'&QP)=24 or ('0'&QP)=30 or ('0'&QP)=36 or ('0'&QP)=42 or ('0'&QP)=48 else
-		CONV_STD_LOGIC_VECTOR(11916,14) when ('0'&QP)=1 or ('0'&QP)=7 or ('0'&QP)=13 or ('0'&QP)=19 or ('0'&QP)=25 or ('0'&QP)=31 or ('0'&QP)=37 or ('0'&QP)=43 or ('0'&QP)=49 else
-		CONV_STD_LOGIC_VECTOR(10082,14) when ('0'&QP)=2 or ('0'&QP)=8 or ('0'&QP)=14 or ('0'&QP)=20 or ('0'&QP)=26 or ('0'&QP)=32 or ('0'&QP)=38 or ('0'&QP)=44 or ('0'&QP)=50 else
-		CONV_STD_LOGIC_VECTOR(9362,14) when ('0'&QP)=3 or ('0'&QP)=9 or ('0'&QP)=15 or ('0'&QP)=21 or ('0'&QP)=27 or ('0'&QP)=33 or ('0'&QP)=39 or ('0'&QP)=45 or ('0'&QP)=51 else
-		CONV_STD_LOGIC_VECTOR(8192,14) when ('0'&QP)=4 or ('0'&QP)=10 or ('0'&QP)=16 or ('0'&QP)=22 or ('0'&QP)=28 or ('0'&QP)=34 or ('0'&QP)=40 or ('0'&QP)=46 else
+		CONV_STD_LOGIC_VECTOR(13107,14) when ('0'&qp0)=0 or ('0'&qp0)=6 or ('0'&qp0)=12 or ('0'&qp0)=18 or ('0'&qp0)=24 or ('0'&qp0)=30 or ('0'&qp0)=36 or ('0'&qp0)=42 or ('0'&qp0)=48 else
+		CONV_STD_LOGIC_VECTOR(11916,14) when ('0'&qp0)=1 or ('0'&qp0)=7 or ('0'&qp0)=13 or ('0'&qp0)=19 or ('0'&qp0)=25 or ('0'&qp0)=31 or ('0'&qp0)=37 or ('0'&qp0)=43 or ('0'&qp0)=49 else
+		CONV_STD_LOGIC_VECTOR(10082,14) when ('0'&qp0)=2 or ('0'&qp0)=8 or ('0'&qp0)=14 or ('0'&qp0)=20 or ('0'&qp0)=26 or ('0'&qp0)=32 or ('0'&qp0)=38 or ('0'&qp0)=44 or ('0'&qp0)=50 else
+		CONV_STD_LOGIC_VECTOR(9362,14) when ('0'&qp0)=3 or ('0'&qp0)=9 or ('0'&qp0)=15 or ('0'&qp0)=21 or ('0'&qp0)=27 or ('0'&qp0)=33 or ('0'&qp0)=39 or ('0'&qp0)=45 or ('0'&qp0)=51 else
+		CONV_STD_LOGIC_VECTOR(8192,14) when ('0'&qp0)=4 or ('0'&qp0)=10 or ('0'&qp0)=16 or ('0'&qp0)=22 or ('0'&qp0)=28 or ('0'&qp0)=34 or ('0'&qp0)=40 or ('0'&qp0)=46 else
 		CONV_STD_LOGIC_VECTOR(7282,14);
 	qmfB <=
-		CONV_STD_LOGIC_VECTOR(5243,14) when ('0'&QP)=0 or ('0'&QP)=6 or ('0'&QP)=12 or ('0'&QP)=18 or ('0'&QP)=24 or ('0'&QP)=30 or ('0'&QP)=36 or ('0'&QP)=42 or ('0'&QP)=48 else
-		CONV_STD_LOGIC_VECTOR(4660,14) when ('0'&QP)=1 or ('0'&QP)=7 or ('0'&QP)=13 or ('0'&QP)=19 or ('0'&QP)=25 or ('0'&QP)=31 or ('0'&QP)=37 or ('0'&QP)=43 or ('0'&QP)=49 else
-		CONV_STD_LOGIC_VECTOR(4194,14) when ('0'&QP)=2 or ('0'&QP)=8 or ('0'&QP)=14 or ('0'&QP)=20 or ('0'&QP)=26 or ('0'&QP)=32 or ('0'&QP)=38 or ('0'&QP)=44 or ('0'&QP)=50 else
-		CONV_STD_LOGIC_VECTOR(3647,14) when ('0'&QP)=3 or ('0'&QP)=9 or ('0'&QP)=15 or ('0'&QP)=21 or ('0'&QP)=27 or ('0'&QP)=33 or ('0'&QP)=39 or ('0'&QP)=45 or ('0'&QP)=51 else
-		CONV_STD_LOGIC_VECTOR(3355,14) when ('0'&QP)=4 or ('0'&QP)=10 or ('0'&QP)=16 or ('0'&QP)=22 or ('0'&QP)=28 or ('0'&QP)=34 or ('0'&QP)=40 or ('0'&QP)=46 else
+		CONV_STD_LOGIC_VECTOR(5243,14) when ('0'&qp0)=0 or ('0'&qp0)=6 or ('0'&qp0)=12 or ('0'&qp0)=18 or ('0'&qp0)=24 or ('0'&qp0)=30 or ('0'&qp0)=36 or ('0'&qp0)=42 or ('0'&qp0)=48 else
+		CONV_STD_LOGIC_VECTOR(4660,14) when ('0'&qp0)=1 or ('0'&qp0)=7 or ('0'&qp0)=13 or ('0'&qp0)=19 or ('0'&qp0)=25 or ('0'&qp0)=31 or ('0'&qp0)=37 or ('0'&qp0)=43 or ('0'&qp0)=49 else
+		CONV_STD_LOGIC_VECTOR(4194,14) when ('0'&qp0)=2 or ('0'&qp0)=8 or ('0'&qp0)=14 or ('0'&qp0)=20 or ('0'&qp0)=26 or ('0'&qp0)=32 or ('0'&qp0)=38 or ('0'&qp0)=44 or ('0'&qp0)=50 else
+		CONV_STD_LOGIC_VECTOR(3647,14) when ('0'&qp0)=3 or ('0'&qp0)=9 or ('0'&qp0)=15 or ('0'&qp0)=21 or ('0'&qp0)=27 or ('0'&qp0)=33 or ('0'&qp0)=39 or ('0'&qp0)=45 or ('0'&qp0)=51 else
+		CONV_STD_LOGIC_VECTOR(3355,14) when ('0'&qp0)=4 or ('0'&qp0)=10 or ('0'&qp0)=16 or ('0'&qp0)=22 or ('0'&qp0)=28 or ('0'&qp0)=34 or ('0'&qp0)=40 or ('0'&qp0)=46 else
 		CONV_STD_LOGIC_VECTOR(2893,14);
 	qmfC <=
-		CONV_STD_LOGIC_VECTOR(8066,14) when ('0'&QP)=0 or ('0'&QP)=6 or ('0'&QP)=12 or ('0'&QP)=18 or ('0'&QP)=24 or ('0'&QP)=30 or ('0'&QP)=36 or ('0'&QP)=42 or ('0'&QP)=48 else
-		CONV_STD_LOGIC_VECTOR(7490,14) when ('0'&QP)=1 or ('0'&QP)=7 or ('0'&QP)=13 or ('0'&QP)=19 or ('0'&QP)=25 or ('0'&QP)=31 or ('0'&QP)=37 or ('0'&QP)=43 or ('0'&QP)=49 else
-		CONV_STD_LOGIC_VECTOR(6554,14) when ('0'&QP)=2 or ('0'&QP)=8 or ('0'&QP)=14 or ('0'&QP)=20 or ('0'&QP)=26 or ('0'&QP)=32 or ('0'&QP)=38 or ('0'&QP)=44 or ('0'&QP)=50 else
-		CONV_STD_LOGIC_VECTOR(5825,14) when ('0'&QP)=3 or ('0'&QP)=9 or ('0'&QP)=15 or ('0'&QP)=21 or ('0'&QP)=27 or ('0'&QP)=33 or ('0'&QP)=39 or ('0'&QP)=45 or ('0'&QP)=51 else
-		CONV_STD_LOGIC_VECTOR(5243,14) when ('0'&QP)=4 or ('0'&QP)=10 or ('0'&QP)=16 or ('0'&QP)=22 or ('0'&QP)=28 or ('0'&QP)=34 or ('0'&QP)=40 or ('0'&QP)=46 else
+		CONV_STD_LOGIC_VECTOR(8066,14) when ('0'&qp0)=0 or ('0'&qp0)=6 or ('0'&qp0)=12 or ('0'&qp0)=18 or ('0'&qp0)=24 or ('0'&qp0)=30 or ('0'&qp0)=36 or ('0'&qp0)=42 or ('0'&qp0)=48 else
+		CONV_STD_LOGIC_VECTOR(7490,14) when ('0'&qp0)=1 or ('0'&qp0)=7 or ('0'&qp0)=13 or ('0'&qp0)=19 or ('0'&qp0)=25 or ('0'&qp0)=31 or ('0'&qp0)=37 or ('0'&qp0)=43 or ('0'&qp0)=49 else
+		CONV_STD_LOGIC_VECTOR(6554,14) when ('0'&qp0)=2 or ('0'&qp0)=8 or ('0'&qp0)=14 or ('0'&qp0)=20 or ('0'&qp0)=26 or ('0'&qp0)=32 or ('0'&qp0)=38 or ('0'&qp0)=44 or ('0'&qp0)=50 else
+		CONV_STD_LOGIC_VECTOR(5825,14) when ('0'&qp0)=3 or ('0'&qp0)=9 or ('0'&qp0)=15 or ('0'&qp0)=21 or ('0'&qp0)=27 or ('0'&qp0)=33 or ('0'&qp0)=39 or ('0'&qp0)=45 or ('0'&qp0)=51 else
+		CONV_STD_LOGIC_VECTOR(5243,14) when ('0'&qp0)=4 or ('0'&qp0)=10 or ('0'&qp0)=16 or ('0'&qp0)=22 or ('0'&qp0)=28 or ('0'&qp0)=34 or ('0'&qp0)=40 or ('0'&qp0)=46 else
 		CONV_STD_LOGIC_VECTOR(4559,14);
 	--
 process(CLK)
@@ -124,8 +161,13 @@ begin
 		dcc2 <= dcc1;
 		dcc3 <= dcc2;
 		DCCO <= dcc3;
+		chr1 <= CHROMA or DCCI;
+		chr2 <= chr1;
+		chr3 <= chr2;
+		CHROMAO <= chr3;
 		--
 		if ENABLE='1' then
+			qp1 <= qp0;
 			if DCCI='1' then
 				--dc uses 0,0 parameters div 2
 				qmf <= '0'&qmfA(13 downto 1);
@@ -142,6 +184,7 @@ begin
 			yn1 <= YNIN;	--data ready for scaling
 		end if;
 		if enab1='1' then
+			qp2 <= qp1;
 			zr <= yn1 * ('0'&qmf);		--quantise
 		end if;
 		--two bits of rounding (and leading zero)
@@ -149,19 +192,19 @@ begin
 		--rr := b"000";			--no rounding (=> -ve numbers round away from zero)
 		rr := b"0"&zr(29)&'1';	--round to zero if <0.75
 		if enab2='1' then
-			if ('0'&QP) < 6 then
+			if ('0'&qp2) < 6 then
 				zz <= zr(28 downto 13) + rr;
-			elsif ('0'&QP) < 12 then
+			elsif ('0'&qp2) < 12 then
 				zz <= zr(29 downto 14) + rr;
-			elsif ('0'&QP) < 18 then
+			elsif ('0'&qp2) < 18 then
 				zz <= zr(30 downto 15) + rr;
-			elsif ('0'&QP) < 24 then
+			elsif ('0'&qp2) < 24 then
 				zz <= sxt(zr(30 downto 16),16) + rr;
-			elsif ('0'&QP) < 30 then
+			elsif ('0'&qp2) < 30 then
 				zz <= sxt(zr(30 downto 17),16) + rr;
-			elsif ('0'&QP) < 36 then
+			elsif ('0'&qp2) < 36 then
 				zz <= sxt(zr(30 downto 18),16) + rr;
-			elsif ('0'&QP) < 42 then
+			elsif ('0'&qp2) < 42 then
 				zz <= sxt(zr(30 downto 19),16) + rr;
 			else
 				zz <= sxt(zr(30 downto 20),16) + rr;

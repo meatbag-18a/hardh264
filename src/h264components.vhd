@@ -176,9 +176,11 @@ package h264 is
 		ENABLE : in std_logic;				--values transfered only when this is 1
 		QP : in std_logic_vector(5 downto 0);	--0..51 as specified in standard
 		DCCI : in std_logic;					--2x2 DC chroma in
+		CHROMA : in std_logic := '0';			--chroma sample (AC): use QPc; DCCI implies chroma
 		YNIN : in std_logic_vector(15 downto 0);
 		ZOUT : out std_logic_vector(11 downto 0) := (others=>'0');
 		DCCO : out std_logic;					--2x2 DC chroma out
+		CHROMAO : out std_logic := '0';		--CHROMA or DCCI, delayed to ZOUT timing
 		VALID : out std_logic := '0'			-- enable delayed to same as YOUT timing
 	);
 	end component;
@@ -193,6 +195,7 @@ package h264 is
 		QP : in std_logic_vector(5 downto 0);	--0..51 as specified in standard
 		ZIN : in std_logic_vector(15 downto 0);
 		DCCI : in std_logic;					--2x2 DC chroma in
+		CHROMA : in std_logic := '0';			--chroma sample (AC): use QPc; DCCI implies chroma
 		LAST : out std_logic := '0';			--set when last coeff about to be input
 		WOUT : out std_logic_vector(15 downto 0) := (others=>'0');
 		DCCO : out std_logic := '0';			--2x2 DC chroma out
