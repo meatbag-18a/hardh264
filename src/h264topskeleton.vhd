@@ -88,6 +88,8 @@ entity h264topskeleton is
 		signal NEWLINE : in std_logic;			--newline: first mb and submb
 		signal QP : in std_logic_vector(5 downto 0);
 		signal xbuffer_DONE : out std_logic := '0';
+		signal ALIGN_VALID : in std_logic := '0';		--pulse after xbuffer_DONE at the end of a slice:
+												--pushes the stop bit and byte alignment through tobytes
 		--
 		-- inputs (from buffer)
 		signal intra4x4_READYI : out std_logic := '0';				--ready for enable when this set
@@ -198,7 +200,6 @@ architecture hw of h264topskeleton is
 	signal tobytes_VL : std_logic_vector(4 downto 0) := (others=>'0');
 	signal tobytes_VALID : std_logic := '0';	-- VE/VL1 valid
 	--
-	signal align_VALID : std_logic := '0';
 	--
 	signal ninx : std_logic_vector(7 downto 0) := x"00";	--N coeffs nearby mb: left
 	signal ninl : std_logic_vector(4 downto 0) := b"00000";	--N coeffs nearby mb: left
