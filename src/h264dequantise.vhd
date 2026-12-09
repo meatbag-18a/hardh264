@@ -203,8 +203,10 @@ begin
 				WOUT <= w2(11 downto 1)&(w2(0) and dcc2)&b"0000";
 			elsif ('0'&qp2) < 42 then
 				WOUT <= w2(10 downto 1)&(w2(0) and dcc2)&b"00000";
-			else
+			elsif ('0'&qp2) < 48 then
 				WOUT <= w2(9 downto 1)&(w2(0) and dcc2)&b"000000";
+			else	--48..51
+				WOUT <= w2(8 downto 1)&(w2(0) and dcc2)&b"0000000";
 			end if;
 		end if;
 	end if;

@@ -206,8 +206,10 @@ begin
 				zz <= sxt(zr(30 downto 18),16) + rr;
 			elsif ('0'&qp2) < 42 then
 				zz <= sxt(zr(30 downto 19),16) + rr;
-			else
+			elsif ('0'&qp2) < 48 then
 				zz <= sxt(zr(30 downto 20),16) + rr;
+			else	--48..51
+				zz <= sxt(zr(30 downto 21),16) + rr;
 			end if;
 		end if;
 		if enab3='1' then
