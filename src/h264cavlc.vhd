@@ -113,7 +113,7 @@ architecture hw of h264cavlc is
 	-- information collected from input when ENABLE=1
 	-- all thse are in the "CLK2" timing domain
 	signal eenable : std_logic := '0';			--1 if ENABLE=1 seen
-	signal eparity : std_logic := '0';			--which register bank to use
+	signal eparity : std_logic_vector(1 downto 0) := b"00";	--which register bank to use (0,1,2)
 	signal emaxcoeffs : std_logic_vector(4 downto 0) := b"00000";
 	signal etotalcoeffs : std_logic_vector(4 downto 0) := b"00000";
 	signal etotalzeros : std_logic_vector(4 downto 0) := b"00000";
@@ -128,7 +128,7 @@ architecture hw of h264cavlc is
 	-- holding buffer; "CLK2" timing domain
 	signal hvalidi : std_logic := '0';			--1 if holding buffer valid
 	signal hvalid : std_logic := '0';			--1 if holding buffer valid (delayed 1 clk)
-	signal hparity : std_logic := '0';			--which register bank to use
+	signal hparity : std_logic_vector(1 downto 0) := b"00";	--which register bank to use (0,1,2)
 	signal hmaxcoeffs : std_logic_vector(4 downto 0) := b"00000";
 	signal htotalcoeffs : std_logic_vector(4 downto 0) := b"00000";
 	signal htotalzeros : std_logic_vector(4 downto 0) := b"00000";
@@ -143,7 +143,7 @@ architecture hw of h264cavlc is
 	signal totalcoeffs : std_logic_vector(4 downto 0) := b"00000";
 	signal totalzeros : std_logic_vector(4 downto 0) := b"00000";
 	signal trailingones : std_logic_vector(1 downto 0) := b"00";	--max 3 allowed
-	signal parity : std_logic := '0';			--which register bank to use
+	signal parity : std_logic_vector(1 downto 0) := b"00";	--which register bank to use (0,1,2)
 	--
 	-- states private to this processing engine
 	constant STATE_IDLE   : std_logic_vector(2 downto 0) := b"000";
@@ -182,9 +182,12 @@ architecture hw of h264cavlc is
 	signal ztoken_len : std_logic_vector(3 downto 0);
 	signal ztable : std_logic := '0';
 	signal rbtoken : std_logic_vector(2 downto 0);
-	--data arrays
-	type Tcoeffarray is array(31 downto 0) of std_logic_vector(11 downto 0);
-	type Trunbarray is array(31 downto 0) of std_logic_vector(3 downto 0);
+	--data arrays: three banks of 16 (bank 3 unused). Up to three blocks are in
+	--flight: one being output, one in the holding stage, one being read in.
+	--With only two banks the block being read in could overwrite the runs of
+	--the block still being output (run_before of long runs).
+	type Tcoeffarray is array(63 downto 0) of std_logic_vector(11 downto 0);
+	type Trunbarray is array(63 downto 0) of std_logic_vector(3 downto 0);
 	signal coeffarray : Tcoeffarray := (others=>x"000");
 	signal runbarray : Trunbarray := (others=>x"0");
 	--
@@ -1067,7 +1070,11 @@ begin
 				eindex <= x"0";
 				ecnz <= '0';
 				ecgt1 <= '0';
-				eparity <= not eparity;
+				if eparity = b"10" then	--rotate banks 0,1,2
+					eparity <= b"00";
+				else
+					eparity <= eparity + 1;
+				end if;
 			end if;
 		end if;
 		if hvalid='1' and state=STATE_COEFFS and cindex > totalcoeffs(4 downto 1) and parity=hparity then
@@ -1080,7 +1087,7 @@ end process;
 --
 process(CLK)
 	variable coeff : std_logic_vector(11 downto 0);
-	variable tmpindex : std_logic_vector(4 downto 0);
+	variable tmpindex : std_logic_vector(5 downto 0);
 begin
 	if rising_edge(CLK) then
 		-- maintain state
