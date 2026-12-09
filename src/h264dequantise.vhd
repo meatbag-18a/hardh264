@@ -133,10 +133,10 @@ begin
 			if DCCI='1' then
 				--positions 0,0 use table A; x1
 				qmf <= '0'&qmfA;
-			elsif zig=0 or zig=3 or zig=5 or zig=11 or DCCI='1' then
+			elsif zig=x"0" or zig=x"3" or zig=x"5" or zig=x"B" or DCCI='1' then
 				--positions 0,0; 0,2; 2,0; 2,2 use table A; x2
 				qmf <= qmfA&'0';
-			elsif zig=4 or zig=10 or zig=12 or zig=15 then
+			elsif zig=x"4" or zig=x"A" or zig=x"C" or zig=x"F" then
 				--positions 1,1; 1,3; 3,1; 3,3 need table B; x2
 				qmf <= qmfB&'0';
 			else

@@ -129,10 +129,10 @@ begin
 			if DCCI='1' then
 				--dc uses 0,0 parameters div 2
 				qmf <= '0'&qmfA(13 downto 1);
-			elsif zig=0 or zig=3 or zig=5 or zig=11 then
+			elsif zig=x"0" or zig=x"3" or zig=x"5" or zig=x"B" then
 				--positions 0,0; 0,2; 2,0; 2,2 need one set of parameters
 				qmf <= qmfA;
-			elsif zig=4 or zig=10 or zig=12 or zig=15 then
+			elsif zig=x"4" or zig=x"A" or zig=x"C" or zig=x"F" then
 				--positions 1,1; 1,3; 3,1; 3,3 need another set of parameters
 				qmf <= qmfB;
 			else
