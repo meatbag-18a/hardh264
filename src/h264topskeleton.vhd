@@ -47,6 +47,12 @@
 -- is still data being clocked out via cavlc for another 20 clocks or so
 -- and tobytes for another up to 100 clocks depending on size of fifo.
 
+-- Input feeding: NEWLINE must come before the first STROBEI of a macroblock
+-- row, for luma and for chroma. Do not feed chroma of the next row before
+-- its NEWLINE (i.e. before xbuffer_DONE at the end of the current row):
+-- intra8x8cc would start that macroblock, and NEWLINE would then abort it.
+-- (dctransform is also reset at NEWLINE, so a stale 2x2 cannot linger.)
+
 -- All this is regulated by a number of READY lines which pause earlier stages
 -- if needed.  tobytes and cavlc pause the xbuffer pump (but not until the end
 -- of the current submb - up to 16 clks).  xbuffer can pause prediction.  And
@@ -155,6 +161,7 @@ architecture hw of h264topskeleton is
 	signal quantise_valid : std_logic := '0';
 	signal quantise_zout : std_logic_vector(11 downto 0);
 	signal quantise_dcco : std_logic := '0';
+	signal dctransform_reset : std_logic := '0';
 	signal quantise_chroma : std_logic := '0';			--HH-3: chroma sample (use QPc)
 	signal quantise_chromao : std_logic := '0';
 	signal ct_in_cnt : std_logic_vector(1 downto 0) := "00";	--rows of the block going into coretransform
@@ -339,7 +346,7 @@ begin
 	generic map ( TOGETHER => 1 )
 	port map (
 		CLK2 => clk2,
-		RESET => newslice,
+		RESET => dctransform_reset,	--NEWSLICE or NEWLINE: drop any stale 2x2
 		--READYI => 
 		ENABLE => intra8x8cc_dcstrobeo,
 		XXIN => intra8x8cc_dcdatao,
@@ -347,6 +354,7 @@ begin
 		YYOUT => dctransform_yyout,
 		READYO => dctransform_readyo
 	);
+	dctransform_reset <= newslice or newline;
 	dctransform_readyo <= intra4x4_CHREADY and not coretransform_valid;
 	--
 	quantise : h264quantise

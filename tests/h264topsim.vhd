@@ -176,6 +176,7 @@ architecture sim of h264top is
 	signal quantise_valid : std_logic := '0';
 	signal quantise_zout : std_logic_vector(11 downto 0);
 	signal quantise_dcco : std_logic := '0';
+	signal dctransform_reset : std_logic := '0';
 	signal quantise_chroma : std_logic := '0';			--HH-3: chroma sample (use QPc)
 	signal quantise_chromao : std_logic := '0';
 	signal ct_in_cnt : std_logic_vector(1 downto 0) := "00";	--rows of the block going into coretransform
@@ -365,7 +366,7 @@ begin
 	generic map ( TOGETHER => 1 )
 	port map (
 		CLK2 => clk2,
-		RESET => top_newslice,
+		RESET => dctransform_reset,	--NEWSLICE or NEWLINE: drop any stale 2x2
 		--READYI => 
 		ENABLE => intra8x8cc_dcstrobeo,
 		XXIN => intra8x8cc_dcdatao,
@@ -373,6 +374,7 @@ begin
 		YYOUT => dctransform_yyout,
 		READYO => dctransform_readyo
 	);
+	dctransform_reset <= top_newslice or top_newline;
 	dctransform_readyo <= intra4x4_CHREADY and not coretransform_valid;
 	--
 	quantise : h264quantise
@@ -607,6 +609,7 @@ process		--input
 	variable cx : integer;
 	variable cy : integer;
 	variable cuv : integer;
+	variable crow_open : integer;	--MB row whose chroma may be fed (see below)
 begin
 	mainlp: while (not endfile(inb) and framenum < MAXFRAMES) or QP < MAXQP loop
 		if QP /= MAXQP and framenum>0 then
@@ -666,6 +669,7 @@ begin
 		cx := 0;
 		cy := 0;
 		cuv:= 0;
+		crow_open := -1;
 		wait until rising_edge(CLK2);
 		--
 		--now pump in the data as requested
@@ -682,6 +686,7 @@ begin
 				intra4x4_STROBEI <= '1';
 				top_NEWLINE <= '0';
 				top_NEWSLICE <= '0';
+				crow_open := y/16;	--luma has opened this MB row
 				for j in 0 to 1 loop
 					for i in 0 to 3 loop
 						intra4x4_DATAI <=
@@ -713,7 +718,11 @@ begin
 					end if;
 				end if;
 			end if;		-- intra4x4_READYI
-			if intra8x8cc_READYI='1' and cy<IMGHEIGHT/2 then
+			--Never feed chroma of a row before its NEWLINE: intra8x8cc needs NEWLINE
+			--before the row's first STROBEI. Running ahead into the next row let
+			--intra8x8cc start that MB, compute its DC, and be reset by NEWLINE,
+			--leaving a stale 2x2 in dctransform: a timing-dependent deadlock.
+			if intra8x8cc_READYI='1' and cy<IMGHEIGHT/2 and cy/8 <= crow_open and top_NEWLINE='0' then
 				wait until rising_edge(CLK2);	--simulate a little delay in data arriving
 				intra8x8cc_STROBEI <= '1';
 				for j in 0 to 3 loop
