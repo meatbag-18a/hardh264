@@ -63,6 +63,8 @@
 -- a separate one for chroma for QP>=30 or chroma_qp_index_offset/=0 (in PP).
 -- latch either QPy or QPc on entry to coretransform, latch on entry to quantise
 -- and dequantise when enable low.  That'll work.
+-- (Done in the fork: chroma samples are tagged at coretransform and the
+-- quantiser/dequantiser use QPc, Table 8-15, chroma_qp_index_offset = 0.)
 
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
@@ -174,6 +176,12 @@ architecture sim of h264top is
 	signal quantise_valid : std_logic := '0';
 	signal quantise_zout : std_logic_vector(11 downto 0);
 	signal quantise_dcco : std_logic := '0';
+	signal quantise_chroma : std_logic := '0';			--HH-3: chroma sample (use QPc)
+	signal quantise_chromao : std_logic := '0';
+	signal ct_in_cnt : std_logic_vector(1 downto 0) := "00";	--rows of the block going into coretransform
+	signal ct_out_cnt : std_logic_vector(3 downto 0) := x"0";	--coefficients of the block coming out
+	signal ct_tag : std_logic_vector(3 downto 0) := x"0";	--luma/chroma tags of blocks in flight
+	signal ct_wp, ct_rp : std_logic_vector(2 downto 0) := "000";
 	--
 	signal dequantise_enable : std_logic := '0';
 	signal dequantise_zin : std_logic_vector(15 downto 0);
@@ -373,11 +381,36 @@ begin
 		ENABLE => quantise_ENABLE, 
 		QP => qp,
 		DCCI => dctransform_VALID,
+		CHROMA => quantise_chroma,
 		YNIN => quantise_YNIN,
 		ZOUT => quantise_zout,
 		DCCO => quantise_dcco,
+		CHROMAO => quantise_chromao,
 		VALID => quantise_valid
 	);
+	--HH-3: chroma samples are quantised with QPc (Table 8-15). Tag each
+	--coretransform block luma/chroma at its first input row and use the tag
+	--for its 16 output coefficients; the quantiser passes it on (CHROMAO) to
+	--the dequantiser. Up to 4 blocks in flight.
+	process(CLK2)
+	begin
+		if rising_edge(CLK2) then
+			if coretransform_enable='1' then
+				ct_in_cnt <= ct_in_cnt + 1;
+				if ct_in_cnt = "00" then
+					ct_tag(conv_integer(ct_wp(1 downto 0))) <= intra8x8cc_strobeo;
+					ct_wp <= ct_wp + 1;
+				end if;
+			end if;
+			if coretransform_valid='1' then
+				ct_out_cnt <= ct_out_cnt + 1;
+				if ct_out_cnt = x"F" then
+					ct_rp <= ct_rp + 1;
+				end if;
+			end if;
+		end if;
+	end process;
+	quantise_chroma <= coretransform_valid and ct_tag(conv_integer(ct_rp(1 downto 0)));
 	quantise_YNIN <= sxt(coretransform_ynout,16) when coretransform_valid='1' else dctransform_yyout;
 	quantise_ENABLE <= coretransform_valid or dctransform_VALID;
 	--
@@ -404,6 +437,7 @@ begin
 		QP => qp,
 		ZIN => dequantise_zin,
 		DCCI => invdctransform_valid,
+		CHROMA => quantise_chromao,
 		LAST => dequantise_last,
 		WOUT => dequantise_wout,
 		--DCCO => dequantise_dcco,
